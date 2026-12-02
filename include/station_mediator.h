@@ -3,15 +3,19 @@
 #include <unordered_map>
 
 class CommandCenter;
+class ILogger;
 
 class StationMediator {
 private:
     CommandCenter& center_;
     std::unordered_map<int, int> energyAllocation_;
+    ILogger* logger_{nullptr};
 
 public:
     explicit StationMediator(CommandCenter& center);
     ~StationMediator() = default;
+
+    void setLogger(ILogger* logger);
 
     bool requestEnergy(int requesterModuleId, int amount);
     void notifyDamage(int moduleId, int amount);
@@ -27,4 +31,7 @@ public:
     bool startResearch(int index);
     bool buildModule(const std::string& type, const std::string& name);
     bool getStatus(int index = -1) const;
+
+    bool damageModule(int index, int amount);
+    bool listModules() const;
 };

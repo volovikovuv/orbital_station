@@ -1,8 +1,6 @@
 #pragma once
 #include "module.h"
 
-// Промежуточные классы
-
 class ResidentialModule : public Module {
 public:
     using Module::Module;
@@ -17,8 +15,6 @@ class ResearchModule : public Module {
 public:
     using Module::Module;
 };
-
-// Конкретные классы
 
 class CrewCabin : public ResidentialModule {
 public:

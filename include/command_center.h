@@ -2,21 +2,12 @@
 #include "station.h"
 #include "environment.h"
 #include "external_object.h"
-#include <vector>
 #include <memory>
+#include <ostream>
 #include <string>
+#include <vector>
 
-enum class LogSource {
-    ENV,
-    OBJECT,
-    MODULE,
-    CENTER
-};
-
-class LoggingProxy {
-public:
-    static void log(LogSource source, const std::string& message);
-};
+class ILogger;
 
 class ResourcePackage {
 public:
@@ -33,6 +24,7 @@ private:
     Station station_;
     std::shared_ptr<EnvironmentProxy> currentEnvironment_;
     std::vector<int> pendingDestroyIds_;
+    ILogger* logger_{nullptr};
 
 public:
     explicit CommandCenter(size_t maxModules, int energy = 500, int oxygen = 300, int safetyLevel = 10);
@@ -42,6 +34,9 @@ public:
     CommandCenter(CommandCenter&& other) noexcept;
     CommandCenter& operator=(CommandCenter&& other) noexcept;
     ~CommandCenter() override = default;
+
+    void setLogger(ILogger* logger);
+    void reportAlert(const std::string& message) const;
 
     void addModule(std::unique_ptr<Module> module);
     void removeModuleById(int id);
@@ -69,9 +64,12 @@ public:
     void printStatistics(const std::string& title) const;
     void printModuleStatus(size_t index) const;
 
+    bool parse(const std::string& data);
+
     void onModuleEvent(const ModuleEvent& event) override;
 
     friend CommandCenter& operator+(CommandCenter& center, const ResourcePackage& package);
 };
 
 CommandCenter& operator+(CommandCenter& center, const ResourcePackage& package);
+std::ostream& operator<<(std::ostream& os, const CommandCenter& center);

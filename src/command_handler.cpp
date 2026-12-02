@@ -1,6 +1,5 @@
 #include "../include/command_handler.h"
 #include "../include/station_facade.h"
-#include "../include/command_center.h"
 #include <iostream>
 #include <sstream>
 #include <utility>
@@ -24,6 +23,12 @@ bool parseInt(const std::string& token, int& value) {
 bool hasExtraTokens(std::istringstream& iss) {
     std::string extra;
     return static_cast<bool>(iss >> extra);
+}
+
+void trimRight(std::string& value) {
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r')) {
+        value.pop_back();
+    }
 }
 
 }
@@ -50,7 +55,7 @@ bool ActivateHandler::handle(const std::string& cmd) {
     std::string indexToken;
     int index = 0;
     if (!(iss >> indexToken) || !parseInt(indexToken, index) || hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: activate <индекс>");
+        std::cerr << "Ошибка аргументов. Использование: activate <индекс>\n";
         return true;
     }
 
@@ -68,7 +73,7 @@ bool DeactivateHandler::handle(const std::string& cmd) {
     std::string indexToken;
     int index = 0;
     if (!(iss >> indexToken) || !parseInt(indexToken, index) || hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: deactivate <индекс>");
+        std::cerr << "Ошибка аргументов. Использование: deactivate <индекс>\n";
         return true;
     }
 
@@ -91,7 +96,7 @@ bool MoveHandler::handle(const std::string& cmd) {
         !parseInt(fromToken, fromIndex) ||
         !parseInt(toToken, toIndex) ||
         hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: move <индекс> <новый_индекс>");
+        std::cerr << "Ошибка аргументов. Использование: move <индекс> <новый_индекс>\n";
         return true;
     }
 
@@ -109,7 +114,7 @@ bool RepairHandler::handle(const std::string& cmd) {
     std::string indexToken;
     int index = 0;
     if (!(iss >> indexToken) || !parseInt(indexToken, index) || hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: repair <индекс>");
+        std::cerr << "Ошибка аргументов. Использование: repair <индекс>\n";
         return true;
     }
 
@@ -132,7 +137,7 @@ bool EnergyHandler::handle(const std::string& cmd) {
         !parseInt(indexToken, index) ||
         !parseInt(percentToken, percent) ||
         hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: energy <индекс> <процент 0..100>");
+        std::cerr << "Ошибка аргументов. Использование: energy <индекс> <процент 0..100>\n";
         return true;
     }
 
@@ -150,7 +155,7 @@ bool ResearchHandler::handle(const std::string& cmd) {
     std::string indexToken;
     int index = 0;
     if (!(iss >> indexToken) || !parseInt(indexToken, index) || hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: research <индекс>");
+        std::cerr << "Ошибка аргументов. Использование: research <индекс>\n";
         return true;
     }
 
@@ -167,40 +172,34 @@ bool BuildHandler::handle(const std::string& cmd) {
 
     std::string type;
     if (!(iss >> type)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: build <тип> \"<имя>\"");
+        std::cerr << "Ошибка аргументов. Использование: build <тип> [\"<имя>\"]\n";
         return true;
     }
 
     iss >> std::ws;
     std::string rawName;
     std::getline(iss, rawName);
-
-    while (!rawName.empty() && (rawName.back() == ' ' || rawName.back() == '\t' || rawName.back() == '\r')) {
-        rawName.pop_back();
-    }
-
-    if (rawName.empty()) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов: не указано имя модуля. Использование: build <тип> \"<имя>\"");
-        return true;
-    }
+    trimRight(rawName);
 
     std::string name;
-    if (rawName.front() == '"') {
+    if (rawName.empty()) {
+        name = type + "_module";
+    } else if (rawName.front() == '"') {
         if (rawName.size() < 2 || rawName.back() != '"' || rawName.find('"', 1) != rawName.size() - 1) {
-            LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов: некорректные кавычки в имени модуля.");
+            std::cerr << "Ошибка аргументов: некорректные кавычки в имени модуля.\n";
             return true;
         }
         name = rawName.substr(1, rawName.size() - 2);
     } else {
         if (rawName.find('"') != std::string::npos || rawName.find(' ') != std::string::npos) {
-            LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов: имя из нескольких слов необходимо заключить в кавычки.");
+            std::cerr << "Ошибка аргументов: имя из нескольких слов необходимо заключить в кавычки.\n";
             return true;
         }
         name = rawName;
     }
 
     if (name.empty()) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов: имя модуля не может быть пустым.");
+        std::cerr << "Ошибка аргументов: имя модуля не может быть пустым.\n";
         return true;
     }
 
@@ -223,11 +222,92 @@ bool StatusHandler::handle(const std::string& cmd) {
 
     int index = 0;
     if (!parseInt(indexToken, index) || hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: status [индекс]");
+        std::cerr << "Ошибка аргументов. Использование: status [индекс]\n";
         return true;
     }
 
     facade_.executeCommand(std::make_unique<StatusCommand>(facade_, index));
+    return true;
+}
+
+bool SetLoggerHandler::handle(const std::string& cmd) {
+    std::istringstream iss(cmd);
+    std::string keyword;
+    if (!(iss >> keyword) || keyword != "set_logger") {
+        return passToNext(cmd);
+    }
+
+    iss >> std::ws;
+    std::string spec;
+    std::getline(iss, spec);
+    trimRight(spec);
+
+    if (spec.empty()) {
+        std::cerr << "Ошибка аргументов. Использование: set_logger <console|null|file [имя_файла]>\n";
+        return true;
+    }
+
+    facade_.executeCommand(std::make_unique<SetLoggerCommand>(facade_, spec));
+    return true;
+}
+
+bool SetFormatHandler::handle(const std::string& cmd) {
+    std::istringstream iss(cmd);
+    std::string keyword;
+    if (!(iss >> keyword) || keyword != "set_format") {
+        return passToNext(cmd);
+    }
+
+    std::string formatType;
+    if (!(iss >> formatType) || hasExtraTokens(iss)) {
+        std::cerr << "Ошибка аргументов. Использование: set_format <text|json|csv>\n";
+        return true;
+    }
+
+    facade_.executeCommand(std::make_unique<SetFormatCommand>(facade_, formatType));
+    return true;
+}
+
+bool DamageHandler::handle(const std::string& cmd) {
+    std::istringstream iss(cmd);
+    std::string keyword;
+    if (!(iss >> keyword) || keyword != "damage") {
+        return passToNext(cmd);
+    }
+
+    std::string indexToken;
+    int index = 0;
+    if (!(iss >> indexToken) || !parseInt(indexToken, index)) {
+        std::cerr << "Ошибка аргументов. Использование: damage <индекс> [урон]\n";
+        return true;
+    }
+
+    int amount = 80;
+    std::string amountToken;
+    if (iss >> amountToken) {
+        if (!parseInt(amountToken, amount) || hasExtraTokens(iss)) {
+            std::cerr << "Ошибка аргументов. Использование: damage <индекс> [урон]\n";
+            return true;
+        }
+    }
+
+    facade_.executeCommand(std::make_unique<DamageModuleCommand>(facade_, index, amount));
+    return true;
+}
+
+bool ListModulesHandler::handle(const std::string& cmd) {
+    std::istringstream iss(cmd);
+    std::string keyword;
+    if (!(iss >> keyword) || keyword != "list_modules") {
+        return passToNext(cmd);
+    }
+
+    if (hasExtraTokens(iss)) {
+        std::cerr << "Ошибка аргументов. Использование: list_modules\n";
+        return true;
+    }
+
+    facade_.executeCommand(std::make_unique<ListModulesCommand>(facade_));
     return true;
 }
 
@@ -239,21 +319,25 @@ bool HelpHandler::handle(const std::string& cmd) {
     }
 
     if (hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: help");
+        std::cerr << "Ошибка аргументов. Использование: help\n";
         return true;
     }
 
     std::cout << "Доступные команды (индексация модулей с 0):\n"
-              << "  build <тип> \"<имя>\"        - построить модуль (типы: crew, medical, solar, reactor, biology, physics)\n"
-              << "  activate <индекс>          - включить модуль\n"
-              << "  deactivate <индекс>        - выключить модуль\n"
-              << "  move <индекс> <новый>      - переместить модуль на новую позицию\n"
-              << "  repair <индекс>            - отремонтировать модуль (1 у.е. энергии = 1 ед. прочности)\n"
-              << "  energy <индекс> <процент>  - распределить энергию (0..100%)\n"
-              << "  research <индекс>          - запустить исследование в лаборатории\n"
-              << "  status [индекс]            - показать общую статистику или статус одного модуля\n"
-              << "  help                       - показать справку\n"
-              << "  exit                       - выход из программы"
+              << "  build <тип> [\"<имя>\"]            - построить модуль (crew, medical, solar, reactor, biology, physics)\n"
+              << "  activate <индекс>                - включить модуль\n"
+              << "  deactivate <индекс>              - выключить модуль\n"
+              << "  move <индекс> <новый>            - переместить модуль на новую позицию\n"
+              << "  repair <индекс>                  - отремонтировать модуль (1 у.е. энергии = 1 ед. прочности)\n"
+              << "  energy <индекс> <процент>        - распределить энергию (0..100%)\n"
+              << "  research <индекс>                - запустить исследование в лаборатории\n"
+              << "  damage <индекс> [урон]           - нанести повреждение модулю (по умолчанию 80)\n"
+              << "  list_modules                     - вывести список модулей в журнал\n"
+              << "  status [индекс]                  - показать общую статистику или статус одного модуля\n"
+              << "  set_logger <console|file|null>   - переключить вывод логов (например: set_logger file logs.json)\n"
+              << "  set_format <text|json|csv>       - переключить формат логов\n"
+              << "  help                             - показать справку\n"
+              << "  exit                             - выход из программы"
               << std::endl;
     return true;
 }
@@ -266,11 +350,10 @@ bool ExitHandler::handle(const std::string& cmd) {
     }
 
     if (hasExtraTokens(iss)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка аргументов. Использование: exit");
+        std::cerr << "Ошибка аргументов. Использование: exit\n";
         return true;
     }
 
     facade_.requestExit();
-    LoggingProxy::log(LogSource::CENTER, "Завершение работы системы управления станцией.");
     return true;
 }

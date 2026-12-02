@@ -1,8 +1,6 @@
 #include "../include/module_attributes.h"
 #include <algorithm>
 
-// Durability
-
 Durability::Durability(const int value) {
     value_ = std::clamp(value, 0, 100);
 }
@@ -27,8 +25,6 @@ void Durability::repair(const int amount) {
     }
 }
 
-// EnergyConsumption
-
 EnergyConsumption::EnergyConsumption(const int value) {
     value_ = std::max(0, value);
 }
@@ -52,8 +48,6 @@ void EnergyConsumption::decrease(const int amount) {
         value_ = std::max(0, value_ - amount);
     }
 }
-
-// Capacity
 
 Capacity::Capacity(const int value) {
     value_ = std::max(0, value);

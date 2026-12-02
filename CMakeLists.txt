@@ -1,7 +1,9 @@
-cmake_minimum_required(VERSION 4.3)
-project(orbital_station)
+cmake_minimum_required(VERSION 3.20)
+project(orbital_station LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(orbital_station
         src/main.cpp
@@ -33,4 +35,22 @@ add_executable(orbital_station
         src/command.cpp
         src/station_facade.cpp
         src/command_handler.cpp
+        include/i_logger.h
+        include/i_log_formatter.h
+        include/log_event.h
+        include/loggers.h
+        include/log_formatters.h
+        include/logging_proxy.h
+        src/log_event.cpp
+        src/loggers.cpp
+        src/log_formatters.cpp
+        src/logging_proxy.cpp
 )
+
+target_include_directories(orbital_station PRIVATE include)
+
+if(MSVC)
+    target_compile_options(orbital_station PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(orbital_station PRIVATE -Wall -Wextra -Wpedantic)
+endif()

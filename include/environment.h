@@ -1,11 +1,10 @@
 #pragma once
-#include <string>
 #include <memory>
+#include <string>
 #include <unordered_map>
 
 class Module;
 
-// Интерфейс космического окружения
 class Environment {
 public:
     virtual ~Environment() = default;
@@ -40,11 +39,11 @@ public:
     [[nodiscard]] double getDamageModifier() const override;
 };
 
-// Паттерн «Прокси» для контроля доступа окружения к модулям и кеширования
 class EnvironmentProxy : public Environment {
 private:
     std::shared_ptr<Environment> realEnvironment_;
     std::unordered_map<int, std::string> effectCache_;
+
 public:
     explicit EnvironmentProxy(std::shared_ptr<Environment> realEnvironment);
 

@@ -67,6 +67,30 @@ public:
     bool handle(const std::string& cmd) override;
 };
 
+class SetLoggerHandler : public Handler {
+public:
+    using Handler::Handler;
+    bool handle(const std::string& cmd) override;
+};
+
+class SetFormatHandler : public Handler {
+public:
+    using Handler::Handler;
+    bool handle(const std::string& cmd) override;
+};
+
+class DamageHandler : public Handler {
+public:
+    using Handler::Handler;
+    bool handle(const std::string& cmd) override;
+};
+
+class ListModulesHandler : public Handler {
+public:
+    using Handler::Handler;
+    bool handle(const std::string& cmd) override;
+};
+
 class HelpHandler : public Handler {
 public:
     using Handler::Handler;

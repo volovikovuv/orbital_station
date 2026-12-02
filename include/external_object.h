@@ -4,11 +4,11 @@
 class CommandCenter;
 class Module;
 
-// Абстрактный класс внешнего объекта / космической аномалии
 class ExternalObject {
 protected:
     std::string type_;
     int strength_{0};
+
 public:
     ExternalObject(std::string type, int strength);
     virtual ~ExternalObject() = default;

@@ -1,9 +1,12 @@
 #pragma once
 #include "module_attributes.h"
+#include <ctime>
+#include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
-#include <memory>
-#include <ctime>
+
+class ILogger;
 
 struct ModuleEvent {
     std::string type;
@@ -48,6 +51,7 @@ protected:
 
     std::shared_ptr<const ModuleTypeInfo> typeInfo_;
     std::vector<IObserver*> observers_;
+    ILogger* logger_{nullptr};
 
 public:
     Module(std::string name, int efficiency, ModuleState state,
@@ -61,6 +65,8 @@ public:
     void subscribe(IObserver* observer) override;
     void unsubscribe(IObserver* observer) override;
     void notify(const ModuleEvent& event) override;
+
+    void setLogger(ILogger* logger);
 
     bool activate();
     void deactivate();
@@ -83,9 +89,12 @@ public:
     [[nodiscard]] std::shared_ptr<const ModuleTypeInfo> getTypeInfo() const;
     [[nodiscard]] std::string getStateString() const;
 
+    static std::unique_ptr<Module> parse(const std::string& data);
+
     friend Module& operator-(Module& module, const Damage& damage);
     friend Module& operator*(Module& module, double modifier);
 };
 
 Module& operator-(Module& module, const Damage& damage);
 Module& operator*(Module& module, double modifier);
+std::ostream& operator<<(std::ostream& os, const Module& module);

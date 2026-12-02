@@ -1,10 +1,10 @@
 #include "../include/environment.h"
 #include "../include/interaction_strategy.h"
-#include "../include/command_center.h"
 #include "../include/module.h"
+#include <utility>
 
 void EarthOrbit::applyEffect(Module& module) {
-    LoggingProxy::log(LogSource::ENV, "EarthOrbit: минимальное влияние на модуль " + module.getType());
+    (void)module;
 }
 
 std::string EarthOrbit::getName() const {
@@ -89,24 +89,16 @@ void EnvironmentProxy::applyEffect(Module& module) {
     const int moduleId = module.getId();
     const std::string envName = realEnvironment_->getName();
 
-    LoggingProxy::log(LogSource::ENV, "Proxy: запрос применения окружения '" + envName +
-                      "' к модулю ID " + std::to_string(moduleId) + " (" + module.getType() + ").");
-
     if (const auto it = effectCache_.find(moduleId); it != effectCache_.end() && it->second == envName) {
-        LoggingProxy::log(LogSource::ENV, "Proxy: эффект окружения '" + envName +
-                          "' для модуля ID " + std::to_string(moduleId) + " взят из кеша.");
         return;
     }
 
     if (const std::string state = module.getStateString(); state == "Ремонт" || state == "Авария") {
-        LoggingProxy::log(LogSource::ENV, "Proxy: модуль в состоянии '" + state + "'. Пропуск.");
         return;
     }
 
     if (const std::string type = module.getType();
         (type == "BiologyLab" || type == "PhysicsLab") && realEnvironment_->getDamageModifier() > 0.0) {
-        LoggingProxy::log(LogSource::ENV, "Proxy: исследовательский модуль (" + type +
-                          ") защищён прокси от опасного окружения '" + envName + "'.");
         effectCache_[moduleId] = envName;
         return;
     }

@@ -2,7 +2,6 @@
 
 class Module;
 
-// Интерфейс паттерна «Стратегия»
 class IInteractionStrategy {
 public:
     virtual ~IInteractionStrategy() = default;

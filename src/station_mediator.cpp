@@ -1,13 +1,18 @@
 #include "../include/station_mediator.h"
 #include "../include/command_center.h"
+#include "../include/i_logger.h"
 #include "../include/module_factory.h"
 #include <algorithm>
+#include <sstream>
 
 namespace {
 
-Module* getValidModule(CommandCenter& center, const int index) {
+Module* getValidModule(CommandCenter& center, ILogger* logger, const int index) {
     if (index < 0 || static_cast<size_t>(index) >= center.getModuleCount()) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: некорректный индекс модуля (" + std::to_string(index) + ").");
+        if (logger) {
+            logger->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Invalid module index (" + std::to_string(index) + ")"));
+        }
         return nullptr;
     }
     return center.getModuleAt(static_cast<size_t>(index));
@@ -24,21 +29,35 @@ bool isResearchModuleType(const std::string& type) {
 }
 
 StationMediator::StationMediator(CommandCenter& center)
-    : center_(center) {}
+    : center_(center), logger_(nullptr) {}
+
+void StationMediator::setLogger(ILogger* logger) {
+    logger_ = logger;
+    center_.setLogger(logger_);
+}
 
 bool StationMediator::requestEnergy(const int requesterModuleId, const int amount) {
     if (amount <= 0) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: объём запрашиваемой энергии должен быть больше нуля.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::WARNING, "MEDIATOR",
+                                 "Requested energy amount must be positive"));
+        }
         return false;
     }
 
     Module* requester = center_.findModuleById(requesterModuleId);
     if (!requester) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: модуль-заявитель ID " + std::to_string(requesterModuleId) + " не найден.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Requester module ID " + std::to_string(requesterModuleId) + " not found"));
+        }
         return false;
     }
     if (requester->getState() == ModuleState::Emergency) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: аварийный модуль '" + requester->getName() + "' не может запрашивать энергию.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::WARNING, "MEDIATOR",
+                                 "Emergency module '" + requester->getName() + "' cannot request energy"));
+        }
         return false;
     }
 
@@ -57,75 +76,82 @@ bool StationMediator::requestEnergy(const int requesterModuleId, const int amoun
     }
 
     if (!provider) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: нет активного энергетического модуля для выдачи энергии модулю '" +
-                          requester->getName() + "'.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::WARNING, "MEDIATOR",
+                                 "No active energy provider for '" + requester->getName() + "'"));
+        }
         return false;
     }
 
     if (!center_.spendEnergy(amount)) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: недостаточно энергии в запасе станции (требуется " +
-                          std::to_string(amount) + " у.е., доступно " + std::to_string(center_.getEnergy()) + " у.е.).");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Insufficient station energy (needed " + std::to_string(amount) +
+                                 ", available " + std::to_string(center_.getEnergy()) + ")"));
+        }
         return false;
     }
 
-    LoggingProxy::log(LogSource::CENTER, "Посредник: модуль '" + requester->getName() + "' (ID: " +
-                      std::to_string(requester->getId()) + ") получил " + std::to_string(amount) +
-                      " у.е. энергии от '" + provider->getName() + "' (" + provider->getType() +
-                      ", ID: " + std::to_string(provider->getId()) + "). Остаток запаса: " +
-                      std::to_string(center_.getEnergy()) + " у.е.");
+    if (logger_) {
+        logger_->log(LogEvent(LogLevel::INFO, "MEDIATOR",
+                              "Energy request granted: '" + requester->getName() + "' received " +
+                              std::to_string(amount) + " from '" + provider->getName() + "'"));
+    }
     return true;
 }
 
 void StationMediator::notifyDamage(const int moduleId, const int amount) {
     if (amount <= 0) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: величина урона должна быть больше нуля.");
         return;
     }
 
     Module* module = center_.findModuleById(moduleId);
     if (!module) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: модуль ID " + std::to_string(moduleId) + " не найден для обработки повреждения.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Module ID " + std::to_string(moduleId) + " not found for damage handling"));
+        }
         return;
     }
 
-    LoggingProxy::log(LogSource::CENTER, "Посредник: получено уведомление о повреждении модуля '" +
-                      module->getName() + "' (ID: " + std::to_string(moduleId) + ") на " +
-                      std::to_string(amount) + " ед.");
+    if (logger_) {
+        logger_->log(LogEvent(LogLevel::WARNING, "MEDIATOR",
+                              "Handling damage for '" + module->getName() + "' (ID: " +
+                              std::to_string(moduleId) + "), amount: " + std::to_string(amount)));
+    }
 
     static_cast<void>(*module - Damage{.amount = amount, .type = "Physical"});
 
     if (module->getState() == ModuleState::Emergency) {
         center_.flushPendingRemovals();
-        LoggingProxy::log(LogSource::CENTER, "Посредник: аварийный модуль ID " + std::to_string(moduleId) +
-                          " отстыкован, запуск перераспределения ресурсов.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ALERT, "MEDIATOR",
+                                 "Emergency module ID " + std::to_string(moduleId) +
+                                 " undocked, redistributing resources"));
+        }
         distributeResources();
         return;
     }
 
     if (module->getHealth() < 50) {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: критическая прочность модуля '" + module->getName() +
-                          "' (" + std::to_string(module->getHealth()) +
-                          "/100). Запуск автоматического перераспределения энергии.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::WARNING, "MEDIATOR",
+                                 "Critical durability on '" + module->getName() + "' (" +
+                                 std::to_string(module->getHealth()) + "/100), redistributing energy"));
+        }
         distributeResources();
     }
 }
 
 void StationMediator::notifyActivation(const int moduleId, const bool isActive) {
     const Module* module = center_.findModuleById(moduleId);
-    if (!module) {
+    if (!module || !logger_) {
         return;
     }
 
-    if (isActive) {
-        std::string extra;
-        if (isEnergyModuleType(module->getType())) {
-            extra = " (источник питания в сети)";
-        }
-        LoggingProxy::log(LogSource::CENTER, "Посредник: модуль '" + module->getName() + "' (ID: " +
-                          std::to_string(moduleId) + ") активирован" + extra + ".");
-    } else {
-        LoggingProxy::log(LogSource::CENTER, "Посредник: модуль '" + module->getName() + "' (ID: " +
-                          std::to_string(moduleId) + ") деактивирован.");
+    if (isActive && isEnergyModuleType(module->getType())) {
+        logger_->log(LogEvent(LogLevel::INFO, "MEDIATOR",
+                              "Power source '" + module->getName() + "' online in grid"));
     }
 }
 
@@ -136,7 +162,7 @@ void StationMediator::notifyResearchComplete(const int moduleId) {
     }
 
     int score = module->getEfficiency();
-    std::string envName = "Нет";
+    std::string envName = "None";
     if (const auto env = center_.getEnvironment()) {
         envName = env->getName();
         if (const int hazardPenalty = static_cast<int>(env->getDamageModifier()); hazardPenalty > 0) {
@@ -144,9 +170,11 @@ void StationMediator::notifyResearchComplete(const int moduleId) {
         }
     }
 
-    LoggingProxy::log(LogSource::CENTER, "Посредник: исследование в '" + module->getName() + "' (ID: " +
-                      std::to_string(moduleId) + ") завершено. Результат: " + std::to_string(score) +
-                      "% (окружение: " + envName + ").");
+    if (logger_) {
+        logger_->log(LogEvent(LogLevel::INFO, "STATION",
+                              "Research completed in " + module->getType() +
+                              ", efficiency: " + std::to_string(score) + "% (env: " + envName + ")"));
+    }
 }
 
 void StationMediator::distributeResources() {
@@ -159,7 +187,6 @@ void StationMediator::distributeResources() {
 
     if (activeCount == 0) {
         energyAllocation_.clear();
-        LoggingProxy::log(LogSource::CENTER, "Посредник: нет активных модулей для автоматического распределения энергии.");
         return;
     }
 
@@ -192,27 +219,28 @@ void StationMediator::distributeResources() {
         energyAllocation_[mod->getId()] = sharePercent;
     }
 
-    LoggingProxy::log(LogSource::CENTER, "Посредник: энергия автоматически распределена между " +
-                      std::to_string(activeCount) + " активными модулями (по " +
-                      std::to_string(sharePercent) + "%). Запас станции: " +
-                      std::to_string(center_.getEnergy()) + " у.е.");
+    if (logger_) {
+        logger_->log(LogEvent(LogLevel::INFO, "MEDIATOR",
+                              "Energy redistributed across " + std::to_string(activeCount) +
+                              " active modules (" + std::to_string(sharePercent) + "% each)"));
+    }
 }
 
 bool StationMediator::activateModule(const int index) {
-    Module* module = getValidModule(center_, index);
+    Module* module = getValidModule(center_, logger_, index);
     if (!module) {
         return false;
     }
 
     if (module->isActive()) {
-        LoggingProxy::log(LogSource::CENTER, "Модуль '" + module->getName() + "' уже активен.");
         return true;
     }
 
     if (!module->activate()) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: нельзя активировать аварийный модуль '" +
-                          module->getName() + "' (прочность: " + std::to_string(module->getHealth()) +
-                          ") до проведения ремонта.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Cannot activate emergency module '" + module->getName() + "' before repair"));
+        }
         return false;
     }
 
@@ -221,18 +249,20 @@ bool StationMediator::activateModule(const int index) {
 }
 
 bool StationMediator::deactivateModule(const int index) {
-    Module* module = getValidModule(center_, index);
+    Module* module = getValidModule(center_, logger_, index);
     if (!module) {
         return false;
     }
 
     if (module->getState() == ModuleState::Emergency) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: модуль '" + module->getName() + "' находится в аварийном состоянии.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Module '" + module->getName() + "' is in Emergency state"));
+        }
         return false;
     }
 
     if (!module->isActive()) {
-        LoggingProxy::log(LogSource::CENTER, "Модуль '" + module->getName() + "' уже отключён.");
         return true;
     }
 
@@ -246,65 +276,68 @@ bool StationMediator::moveModule(const int fromIndex, const int toIndex) {
     if (fromIndex < 0 || toIndex < 0 ||
         static_cast<size_t>(fromIndex) >= count ||
         static_cast<size_t>(toIndex) >= count) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: некорректные индексы перемещения (" +
-                          std::to_string(fromIndex) + " -> " + std::to_string(toIndex) + ").");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Invalid move indices (" + std::to_string(fromIndex) +
+                                 " -> " + std::to_string(toIndex) + ")"));
+        }
         return false;
     }
 
     if (fromIndex == toIndex) {
-        LoggingProxy::log(LogSource::CENTER, "Модуль уже находится на позиции " + std::to_string(toIndex) + ".");
         return true;
     }
 
-    const int movedId = center_.getModuleAt(static_cast<size_t>(fromIndex))->getId();
     center_.moveModule(static_cast<size_t>(fromIndex), static_cast<size_t>(toIndex));
-
-    LoggingProxy::log(LogSource::CENTER, "Модуль ID " + std::to_string(movedId) + " перемещён с позиции " +
-                      std::to_string(fromIndex) + " на позицию " + std::to_string(toIndex) + ".");
     return true;
 }
 
 bool StationMediator::repairModule(const int index) {
-    Module* module = getValidModule(center_, index);
+    Module* module = getValidModule(center_, logger_, index);
     if (!module) {
         return false;
     }
 
     const int missingHealth = 100 - module->getHealth();
     if (missingHealth <= 0) {
-        LoggingProxy::log(LogSource::CENTER, "Модуль '" + module->getName() + "' не нуждается в ремонте (прочность 100).");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::INFO, "MEDIATOR",
+                                 "Module '" + module->getName() + "' already at full durability"));
+        }
         return false;
     }
 
     if (!center_.spendEnergy(missingHealth)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: недостаточно энергии для ремонта модуля '" +
-                          module->getName() + "' (требуется " + std::to_string(missingHealth) +
-                          " у.е., доступно " + std::to_string(center_.getEnergy()) + " у.е.).");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Insufficient energy for repair (needed " + std::to_string(missingHealth) + ")"));
+        }
         return false;
     }
 
     module->repair(missingHealth);
-    LoggingProxy::log(LogSource::CENTER, "Модуль '" + module->getName() + "' отремонтирован (прочность: " +
-                      std::to_string(module->getHealth()) + ", затрачено энергии: " +
-                      std::to_string(missingHealth) + " у.е., остаток: " +
-                      std::to_string(center_.getEnergy()) + " у.е.).");
     return true;
 }
 
 bool StationMediator::distributeEnergy(const int index, const int percent) {
-    Module* module = getValidModule(center_, index);
+    Module* module = getValidModule(center_, logger_, index);
     if (!module) {
         return false;
     }
 
     if (percent < 0 || percent > 100) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: процент энергии должен быть в диапазоне от 0 до 100.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Energy percentage must be within 0..100"));
+        }
         return false;
     }
 
     if (module->getState() == ModuleState::Emergency) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: нельзя распределять энергию на аварийный модуль '" +
-                          module->getName() + "'.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Cannot allocate energy to emergency module '" + module->getName() + "'"));
+        }
         return false;
     }
 
@@ -316,8 +349,10 @@ bool StationMediator::distributeEnergy(const int index, const int percent) {
     }
 
     if (allocatedByOthers + percent > 100) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: суммарное распределение энергии превышает 100% (доступно " +
-                          std::to_string(100 - allocatedByOthers) + "%).");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Total energy allocation exceeds 100%"));
+        }
         return false;
     }
 
@@ -330,8 +365,10 @@ bool StationMediator::distributeEnergy(const int index, const int percent) {
     const int delta = targetConsumption - module->getEnergyConsumption();
     if (delta > 0) {
         if (!center_.spendEnergy(delta)) {
-            LoggingProxy::log(LogSource::CENTER, "Ошибка: недостаточно энергии для увеличения питания модуля '" +
-                              module->getName() + "' (требуется " + std::to_string(delta) + " у.е.).");
+            if (logger_) {
+                logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                     "Insufficient station energy to increase allocation"));
+            }
             return false;
         }
     } else if (delta < 0) {
@@ -341,27 +378,32 @@ bool StationMediator::distributeEnergy(const int index, const int percent) {
     module->setEnergyConsumption(targetConsumption);
     energyAllocation_[module->getId()] = percent;
 
-    LoggingProxy::log(LogSource::CENTER, "Модулю '" + module->getName() + "' выделено " +
-                      std::to_string(percent) + "% энергии (расход: " + std::to_string(targetConsumption) +
-                      " у.е., запас станции: " + std::to_string(center_.getEnergy()) + " у.е.).");
+    if (logger_) {
+        logger_->log(LogEvent(LogLevel::INFO, "MEDIATOR",
+                              "Allocated " + std::to_string(percent) + "% energy to '" + module->getName() + "'"));
+    }
     return true;
 }
 
 bool StationMediator::startResearch(const int index) {
-    Module* module = getValidModule(center_, index);
+    Module* module = getValidModule(center_, logger_, index);
     if (!module) {
         return false;
     }
 
     if (!isResearchModuleType(module->getType())) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: модуль '" + module->getName() +
-                          "' (" + module->getType() + ") не является исследовательским.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Module '" + module->getName() + "' is not a research lab"));
+        }
         return false;
     }
 
     if (module->getState() == ModuleState::Emergency) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: аварийный исследовательский модуль '" +
-                          module->getName() + "' требует ремонта перед запуском исследования.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Emergency lab '" + module->getName() + "' requires repair"));
+        }
         return false;
     }
 
@@ -380,8 +422,10 @@ bool StationMediator::startResearch(const int index) {
                                    : center_.spendEnergy(researchCost);
 
     if (!energyGranted) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: недостаточно энергии для запуска исследования в '" +
-                          module->getName() + "'.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Insufficient energy to start research in '" + module->getName() + "'"));
+        }
         return false;
     }
 
@@ -390,40 +434,50 @@ bool StationMediator::startResearch(const int index) {
         notifyActivation(module->getId(), true);
     }
 
+    if (logger_) {
+        logger_->log(LogEvent(LogLevel::INFO, "MODULE:" + module->getType(),
+                              "Research started, efficiency " + std::to_string(module->getEfficiency()) + "%"));
+    }
+
     notifyResearchComplete(module->getId());
     return true;
 }
 
 bool StationMediator::buildModule(const std::string& type, const std::string& name) {
     if (name.empty()) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: имя нового модуля не может быть пустым.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR", "Module name cannot be empty"));
+        }
         return false;
     }
 
     if (center_.getModuleCount() >= center_.getMaxModules()) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: превышен лимит модулей на станции (" +
-                          std::to_string(center_.getMaxModules()) + ").");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Station module limit reached (" + std::to_string(center_.getMaxModules()) + ")"));
+        }
         return false;
     }
 
     auto module = ModuleFactory::createModule(type, name);
     if (!module) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: неизвестный тип модуля '" + type + "'.");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Unknown module type '" + type + "'"));
+        }
         return false;
     }
 
     const int buildCost = module->getTypeInfo() ? module->getTypeInfo()->cost : 50;
     if (!center_.spendEnergy(buildCost)) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: недостаточно энергии для строительства модуля '" +
-                          name + "' (требуется " + std::to_string(buildCost) +
-                          " у.е., доступно " + std::to_string(center_.getEnergy()) + " у.е.).");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Insufficient energy to build '" + name + "' (needed " + std::to_string(buildCost) + ")"));
+        }
         return false;
     }
 
     center_.addModule(std::move(module));
-    LoggingProxy::log(LogSource::CENTER, "Строительство модуля '" + name + "' завершено (затрачено " +
-                      std::to_string(buildCost) + " у.е., остаток энергии: " +
-                      std::to_string(center_.getEnergy()) + " у.е.).");
     return true;
 }
 
@@ -434,10 +488,53 @@ bool StationMediator::getStatus(const int index) const {
     }
 
     if (index < 0 || static_cast<size_t>(index) >= center_.getModuleCount()) {
-        LoggingProxy::log(LogSource::CENTER, "Ошибка: некорректный индекс модуля (" + std::to_string(index) + ").");
+        if (logger_) {
+            logger_->log(LogEvent(LogLevel::ERROR, "MEDIATOR",
+                                 "Invalid module index (" + std::to_string(index) + ")"));
+        }
         return false;
     }
 
     center_.printModuleStatus(static_cast<size_t>(index));
+    return true;
+}
+
+bool StationMediator::damageModule(const int index, const int amount) {
+    Module* module = getValidModule(center_, logger_, index);
+    if (!module) {
+        return false;
+    }
+    notifyDamage(module->getId(), amount);
+    return true;
+}
+
+bool StationMediator::listModules() const {
+    std::ostringstream oss;
+    oss << "Modules: ";
+
+    const size_t count = center_.getModuleCount();
+    if (count == 0) {
+        oss << "none";
+    } else {
+        for (size_t i = 0; i < count; ++i) {
+            if (i > 0) {
+                oss << ", ";
+            }
+            const Module* mod = center_.getModuleAt(i);
+            std::string statusToken = "inactive";
+            if (mod->getState() == ModuleState::Emergency) {
+                statusToken = "emergency";
+            } else if (mod->getHealth() < 100) {
+                statusToken = "damaged";
+            } else if (mod->isActive()) {
+                statusToken = "active";
+            }
+            oss << '[' << i << "] " << mod->getType() << ' ' << statusToken;
+        }
+    }
+
+    if (logger_) {
+        logger_->log(LogEvent(LogLevel::INFO, "STATION", oss.str()));
+    }
     return true;
 }

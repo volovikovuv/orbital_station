@@ -61,3 +61,31 @@ StatusCommand::StatusCommand(StationFacade& facade, const int moduleIndex)
 void StatusCommand::execute() {
     facade_.getStatus(moduleIndex_);
 }
+
+SetLoggerCommand::SetLoggerCommand(StationFacade& facade, const std::string& loggerSpec)
+    : Command(facade), loggerSpec_(loggerSpec) {}
+
+void SetLoggerCommand::execute() {
+    facade_.setLogger(loggerSpec_);
+}
+
+SetFormatCommand::SetFormatCommand(StationFacade& facade, const std::string& formatType)
+    : Command(facade), formatType_(formatType) {}
+
+void SetFormatCommand::execute() {
+    facade_.setFormat(formatType_);
+}
+
+DamageModuleCommand::DamageModuleCommand(StationFacade& facade, const int moduleIndex, const int amount)
+    : Command(facade), moduleIndex_(moduleIndex), amount_(amount) {}
+
+void DamageModuleCommand::execute() {
+    facade_.damageModule(moduleIndex_, amount_);
+}
+
+ListModulesCommand::ListModulesCommand(StationFacade& facade)
+    : Command(facade) {}
+
+void ListModulesCommand::execute() {
+    facade_.listModules();
+}

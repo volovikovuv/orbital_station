@@ -1,8 +1,8 @@
 #pragma once
 #include "module.h"
+#include <memory>
 #include <type_traits>
 #include <vector>
-#include <memory>
 
 template <bool IsConst>
 class StationIteratorT {
@@ -13,9 +13,11 @@ public:
 
     using ReferenceType = std::conditional_t<IsConst, const Module&, Module&>;
     using PointerType   = std::conditional_t<IsConst, const Module*, Module*>;
+
 private:
     VecIterator current_;
     VecIterator end_;
+
 public:
     StationIteratorT(VecIterator current, VecIterator end);
 

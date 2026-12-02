@@ -4,6 +4,7 @@
 #include "../include/module.h"
 #include <algorithm>
 #include <random>
+#include <utility>
 
 ExternalObject::ExternalObject(std::string type, const int strength)
     : type_(std::move(type)), strength_(strength) {}
@@ -16,8 +17,6 @@ SolarStorm::SolarStorm(const int strength)
     : ExternalObject("SolarStorm", strength) {}
 
 void SolarStorm::interact(CommandCenter& center, Module& module) {
-    LoggingProxy::log(LogSource::OBJECT, "SolarStorm: вспышка радиации и сбой электроники модуля " + module.getType());
-
     const int effectiveDamage = std::max(1, strength_ - center.getSafetyLevel());
     module - Damage{.amount = effectiveDamage, .type = "Radiation"};
     if (module.getState() == ModuleState::Emergency) {
@@ -45,7 +44,6 @@ MeteorShower::MeteorShower(const int strength)
     : ExternalObject("MeteorShower", strength) {}
 
 void MeteorShower::interact(CommandCenter& center, Module& module) {
-    LoggingProxy::log(LogSource::OBJECT, "MeteorShower: физический удар метеоритов по модулю " + module.getType());
     const int effectiveDamage = std::max(1, strength_ - center.getSafetyLevel());
     module - Damage{.amount = effectiveDamage, .type = "Physical"};
 }
@@ -59,7 +57,6 @@ CargoContainer::CargoContainer(const int strength)
 
 void CargoContainer::interact(CommandCenter& center, Module& module) {
     (void)module;
-    LoggingProxy::log(LogSource::OBJECT, "CargoContainer: пополнение ресурсов командного центра");
     center + ResourcePackage{.energy = strength_, .oxygen = strength_, .safetyLevel = 1};
 }
 
@@ -75,14 +72,11 @@ void SpaceAnomaly::interact(CommandCenter& center, Module& module) {
     std::uniform_int_distribution<int> dist(0, 2);
 
     if (const int effect = dist(gen); effect == 0) {
-        LoggingProxy::log(LogSource::OBJECT, "SpaceAnomaly: телепортация модуля " + module.getType());
         center.teleportModuleTo(module.getId(), 0);
         module * 1.0;
     } else if (effect == 1) {
-        LoggingProxy::log(LogSource::OBJECT, "SpaceAnomaly: удвоение характеристик модуля " + module.getType());
         module * static_cast<double>(strength_);
     } else {
-        LoggingProxy::log(LogSource::OBJECT, "SpaceAnomaly: отключение модуля " + module.getType());
         module.deactivate();
         module * 0.5;
     }

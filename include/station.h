@@ -1,13 +1,18 @@
 #pragma once
 #include "module.h"
 #include "station_iterator.h"
-#include <vector>
 #include <memory>
+#include <ostream>
+#include <string>
+#include <vector>
+
+class ILogger;
 
 class Station {
 private:
     std::vector<std::unique_ptr<Module>> modules_;
     size_t maxModules_;
+    ILogger* logger_{nullptr};
 
     void syncPositions();
 
@@ -19,6 +24,8 @@ public:
     Station(Station&& other) noexcept;
     Station& operator=(Station&& other) noexcept;
     ~Station() = default;
+
+    void setLogger(ILogger* logger);
 
     void addModule(std::unique_ptr<Module> module);
     Module* findById(int id);
@@ -33,6 +40,8 @@ public:
 
     void sortByEfficiency();
 
+    bool parse(const std::string& data);
+
     [[nodiscard]] StationIterator begin();
     [[nodiscard]] StationIterator end();
     [[nodiscard]] ConstStationIterator begin() const;
@@ -40,3 +49,5 @@ public:
 
     [[nodiscard]] StationIterator getIterator();
 };
+
+std::ostream& operator<<(std::ostream& os, const Station& station);

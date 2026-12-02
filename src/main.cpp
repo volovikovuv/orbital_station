@@ -1,13 +1,19 @@
+#include <cassert>
+#include <exception>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
-#include <windows.h>
 #include "../include/command_center.h"
 #include "../include/environment.h"
 #include "../include/external_object.h"
 #include "../include/module_factory.h"
 #include "../include/station_facade.h"
 #include "../include/station_mediator.h"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 
 namespace {
 
@@ -60,50 +66,103 @@ void runStationScenarios() {
     StationMediator mediator(center);
     StationFacade facade(mediator);
 
-    std::cout << "\n--- Сценарий 1 ---";
     exec(facade, "build solar \"Солнечная панель\"");
     exec(facade, "build crew \"Жилой отсек А\"");
     exec(facade, "activate 0");
     exec(facade, "activate 1");
     exec(facade, "status");
+}
 
-    std::cout << "\n--- Сценарий 2 ---\n";
-    MeteorShower shower(25);
-    center.interactWith(shower, 0);
-    exec(facade, "repair 0");
-    exec(facade, "energy 1 80");
-    exec(facade, "status 1");
+void runLoggingScenarios() {
+    std::cout << "\n=== ДЕМОНСТРАЦИОННЫЕ СЦЕНАРИИ ЛОГИРОВАНИЯ (ЛР4) ===\n";
 
-    std::cout << "\n--- Сценарий 3 ---";
-    exec(facade, "build biology \"Биолаборатория\"");
-    exec(facade, "move 2 0");
-    exec(facade, "research 0");
+    CommandCenter center(6, 500, 300, 10);
+    center.setEnvironment(std::make_shared<EarthOrbit>());
+    StationMediator mediator(center);
+    StationFacade facade(mediator);
+
+    std::cout << "\n--- Сценарий 1: Консоль + текстовый формат ---";
+    exec(facade, "set_logger console");
+    exec(facade, "set_format text");
+    exec(facade, "build solar");
+    exec(facade, "activate 0");
+
+    std::cout << "\n--- Сценарий 2: Файл logs.json + формат JSON ---";
+    exec(facade, "build reactor");
+    exec(facade, "build biology");
+    exec(facade, "set_logger file logs.json");
+    exec(facade, "set_format json");
+    exec(facade, "research 2");
+
+    std::cout << "\n--- Сценарий 3: Авария и отключение логирования ---";
+    exec(facade, "set_logger console");
+    exec(facade, "set_format text");
+    exec(facade, "damage 1");
+    exec(facade, "set_logger null");
+    exec(facade, "repair 1");
+    exec(facade, "set_logger console");
     exec(facade, "status");
 
-    std::cout << "\n--- Сценарий 4 ---";
-    exec(facade, "build reactor \"Реактор Альфа\"");
-    exec(facade, "activate 3");
+    std::cout << "\n--- Сценарий 4: Переключение форматов на лету ---";
+    exec(facade, "set_format csv");
+    exec(facade, "list_modules");
+    exec(facade, "set_format text");
+    exec(facade, "list_modules");
+}
 
-    const Module* lab = center.getModuleAt(0);
-    const Module* crew = center.getModuleAt(2);
-    if (lab && crew) {
-        static_cast<void>(mediator.requestEnergy(lab->getId(), 30));
-        mediator.notifyDamage(crew->getId(), 60);
-    }
-    exec(facade, "status");
+void runSerializationAndValueSemanticsChecks() {
+    std::cout << "\n=== ПРОВЕРКА SERIALIZATION (operator<< / parse) И СЕМАНТИКИ C++ ===\n";
 
-    std::cout << "\n--- Проверка отказов ---";
-    exec(facade, "unknown_cmd 0");
-    exec(facade, "activate abc");
-    exec(facade, "energy 0 150");
-    exec(facade, "build physics \"Лишняя лаборатория\"");
+    CommandCenter originalCenter(4, 420, 250, 12);
+    originalCenter.addModule(ModuleFactory::createModule("solar", "Solar-Main"));
+    originalCenter.getModuleAt(0)->activate();
+
+    std::ostringstream modOut;
+    modOut << *originalCenter.getModuleAt(0);
+    auto parsedModule = Module::parse(modOut.str());
+    assert(parsedModule != nullptr);
+    assert(parsedModule->getName() == "Solar-Main");
+    assert(parsedModule->isActive());
+
+    std::ostringstream stationOut;
+    stationOut << originalCenter.getStation();
+    Station parsedStation(1);
+    assert(parsedStation.parse(stationOut.str()));
+    assert(parsedStation.getModuleCount() == 1);
+
+    std::ostringstream centerOut;
+    centerOut << originalCenter;
+    CommandCenter parsedCenter(1);
+    assert(parsedCenter.parse(centerOut.str()));
+    assert(parsedCenter.getEnergy() == 420);
+    assert(parsedCenter.getModuleCount() == 1);
+    assert(!parsedCenter.parse("Invalid{broken_data}"));
+
+    std::cout << "Сериализованный CommandCenter:\n  " << centerOut.str() << "\n";
+
+    CommandCenter valueCopy(2);
+    valueCopy = originalCenter;
+
+    CommandCenter& aliasRef = originalCenter;
+
+    valueCopy.spendEnergy(100);
+    valueCopy.getModuleAt(0)->deactivate();
+
+    assert(valueCopy.getEnergy() == 320);
+    assert(originalCenter.getEnergy() == 420);
+    assert(originalCenter.getModuleAt(0)->isActive());
+
+    aliasRef.spendEnergy(20);
+    assert(originalCenter.getEnergy() == 400);
+
+    std::cout << "Проверка parse() и независимости присваивания объектов C++ успешно пройдена.\n";
 }
 
 void runInteractiveLoop() {
     std::cout << "\n=== ИНТЕРАКТИВНЫЙ РЕЖИМ ===\n"
               << "Введите команду (help - справка, exit - выход):" << std::endl;
 
-    CommandCenter center(8, 500, 100, 70);
+    CommandCenter center(8, 500, 300, 10);
     center.setEnvironment(std::make_shared<EarthOrbit>());
     StationMediator mediator(center);
     StationFacade facade(mediator);
@@ -127,6 +186,8 @@ int main() {
     try {
         runLegacyScenarios();
         runStationScenarios();
+        runLoggingScenarios();
+        runSerializationAndValueSemanticsChecks();
         runInteractiveLoop();
     } catch (const std::exception& e) {
         std::cerr << "\nКритическая ошибка: " << e.what() << std::endl;
